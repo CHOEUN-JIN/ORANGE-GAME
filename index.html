@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>싱싱 오렌지 10 만들기!</title>
+    <!-- Tailwind CSS (CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Jua&family=Nanum+Gothic:wght@400;700;800&display=swap');
+        body {
+            font-family: 'Nanum Gothic', sans-serif;
+            background: radial-gradient(circle, #fff5e6 0%, #ffebcc 100%);
+            touch-action: none; /* 모바일 드래그 시 화면 스크롤 방지 */
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        .font-jua {
+            font-family: 'Jua', sans-serif;
+        }
+        /* 오렌지 팝 애니메이션 */
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(0); opacity: 0; }
+        }
+        .pop-out {
+            animation: pop 0.3s ease-out forwards;
+        }
+        /* 보드 고정 비율 */
+        .game-canvas-container {
+            position: relative;
+            aspect-ratio: 4 / 3;
+            max-height: 60vh;
+        }
+        /* 흔들리는 힌트 애니메이션 */
+        @keyframes hint-bounce {
+            0%, 100% { transform: translateY(0) scale(1.05); }
+            50% { transform: translateY(-8px) scale(1.1); filter: brightness(1.2); }
+        }
+        .hint-active {
+            animation: hint-bounce 0.8s ease-in-out infinite;
+            box-shadow: 0 0 20px rgba(251, 146, 60, 0.8);
+            z-index: 30;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-4 overflow-hidden">
+
+    <!-- 상단 헤더 영역 -->
+    <header class="w-full max-w-4xl flex flex-col sm:flex-row justify-between items-center gap-3 px-4 py-2 bg-white/80 backdrop-blur-md rounded-2xl shadow-md border border-orange-200">
+        <div class="flex items-center gap-3">
+            <span class="text-4xl">🍊</span>
+            <div>
+                <h1 class="text-2xl sm:text-3xl font-black text-orange-600 font-jua tracking-wider">오렌지 합 10 만들기!</h1>
+                <p class="text-xs text-orange-500/80 font-semibold">장애물이 없다면 멀리 있어도 연결 가능! 20초간 멈추면 힌트가 흔들려요.</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <!-- 점수판 -->
+            <div class="text-center px-4 py-1.5 bg-orange-100 rounded-xl border border-orange-200">
+                <span class="text-xs font-bold text-orange-700 block uppercase tracking-wider">SCORE</span>
+                <span id="score" class="text-2xl font-black text-orange-600 font-jua">0</span>
+            </div>
+            <!-- 타이머 -->
+            <div class="text-center px-4 py-1.5 bg-red-100 rounded-xl border border-red-200 min-w-[90px]">
+                <span class="text-xs font-bold text-red-700 block uppercase tracking-wider">TIME</span>
+                <span id="timer" class="text-2xl font-black text-red-600 font-jua">100s</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 남은 시간 진행 바 -->
+    <div class="w-full max-w-4xl mt-3 px-1">
+        <div class="w-full bg-gray-200 rounded-full h-3.5 overflow-hidden p-[2px] border border-orange-100 shadow-inner">
+            <div id="time-bar" class="bg-gradient-to-r from-orange-400 to-red-500 h-full rounded-full transition-all duration-1000 ease-linear" style="width: 100%;"></div>
+        </div>
+    </div>
+
+    <!-- 메인 게임 영역 -->
+    <main class="w-full max-w-4xl flex-1 flex flex-col justify-center my-4">
+        <div class="game-canvas-container w-full bg-white/90 rounded-3xl shadow-xl border-4 border-orange-400/80 p-2 overflow-hidden relative">
+            
+            <!-- 선 그리기용 캔버스 (오렌지 뒤에 선을 그리기 위함) -->
+            <canvas id="lineCanvas" class="absolute top-0 left-0 w-full h-full pointer-events-none z-10"></canvas>
+            
+            <!-- 오렌지들이 배치될 그리드 보드 (10열 x 8행 = 80개) -->
+            <div id="gameBoard" class="absolute top-0 left-0 w-full h-full grid grid-cols-10 grid-rows-8 p-3 gap-2 z-20">
+                <!-- 자바스크립트로 오렌지들이 동적으로 삽입됨 -->
+            </div>
+
+            <!-- 일시정지 및 결과 안내 오버레이 -->
+            <div id="overlay" class="absolute inset-0 bg-orange-950/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center text-center p-6 rounded-2xl transition-all duration-300 hidden">
+                <div class="bg-white p-8 rounded-3xl shadow-2xl border-4 border-orange-500 max-w-md w-full transform scale-95 transition-transform duration-300" id="overlay-card">
+                    <span id="overlay-icon" class="text-6xl block mb-4">🍊</span>
+                    <h2 id="overlay-title" class="text-3xl font-black text-orange-600 font-jua mb-2">상큼한 오렌지 게임!</h2>
+                    <p id="overlay-desc" class="text-gray-600 mb-6 font-semibold">드래그하여 이웃한 오렌지를 연결해 합이 10이 되면 팡!</p>
+                    <button id="overlay-btn" class="w-full py-4 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white font-black text-xl rounded-2xl shadow-lg shadow-orange-500/30 transition-all font-jua tracking-wide">
+                        게임 시작하기
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 하단 컨트롤 & 규칙 가이드 -->
+    <footer class="w-full max-w-4xl flex flex-col sm:flex-row justify-between items-center gap-3 px-4 py-3 bg-white/70 backdrop-blur-sm rounded-2xl border border-orange-100">
+        <div class="flex items-center gap-2 text-xs text-orange-800 font-medium text-center sm:text-left">
+            <span class="text-lg">💡</span>
+            <p><strong>방법:</strong> 마우스나 터치 <strong>드래그</strong>로 오렌지를 이으세요! 멀리 있어도 <strong>경로 상에 가로막는 다른 오렌지가 없다면</strong> 시원하게 연결할 수 있습니다.</p>
+        </div>
+        <div class="flex gap-2">
+            <button id="btn-sound" class="p-2.5 bg-orange-100 hover:bg-orange-200 text-orange-700 rounded-xl font-bold text-sm transition-all flex items-center gap-1.5 border border-orange-200">
+                <span id="sound-icon">🔊</span> 음향 켬
+            </button>
+            <button id="btn-restart" class="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white font-bold text-sm rounded-xl transition-all shadow-md shadow-orange-500/20">
+                다시 시작
+            </button>
+        </div>
+    </footer>
+
+    <!-- 음향 및 효과 구현을 위한 Web Audio API 코드 및 로직 -->
+    <script>
+        // --- 게임 상태 관리 변수 ---
+        const ROWS = 8;
+        const COLS = 10;
+        const TOTAL_ORANGES = ROWS * COLS; // 80개
+        const GAME_DURATION = 100; // 100초
+        
+        let score = 0;
+        let timeLeft = GAME_DURATION;
+        let timerInterval = null;
+        let isPlaying = false;
+        let isMuted = false;
+
+        // 게임 보드 판 (8x10 배열) - 오렌지 객체 저장
+        let board = []; 
+        let selectedChain = []; // 현재 드래그 중인 오렌지 체인
+        let isDragging = false;
+
+        // 무반응 힌트 타이머 관련
+        let idleTime = 0;
+        let idleInterval = null;
+        let currentHints = []; // 현재 화면에 반짝이고 있는 힌트 대상 오렌지들
+
+        // DOM 요소들
+        const gameBoard = document.getElementById('gameBoard');
+        const lineCanvas = document.getElementById('lineCanvas');
+        const ctx = lineCanvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const timerEl = document.getElementById('timer');
+        const timeBar = document.getElementById('time-bar');
+        const btnRestart = document.getElementById('btn-restart');
+        const btnSound = document.getElementById('btn-sound');
+        const soundIcon = document.getElementById('sound-icon');
+        
+        const overlay = document.getElementById('overlay');
+        const overlayCard = document.getElementById('overlay-card');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const overlayBtn = document.getElementById('overlay-btn');
+        const overlayIcon = document.getElementById('overlay-icon');
+
+        // 사운드 합성을 위한 오디오 컨텍스트
+        let audioCtx = null;
+
+        // --- 사운드 효과음 생성기 (Web Audio API) ---
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSound(type) {
+            if (isMuted) return;
+            initAudio();
+            if (!audioCtx) return;
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            const now = audioCtx.currentTime;
+
+            if (type === 'select') {
+                // 오렌지 선택음 (짧게 딩~)
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(440 + (selectedChain.length * 80), now);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'pop') {
+                // 터지는 상큼한 소리
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(800, now + 0.2);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'fail') {
+                // 합이 안 맞거나 막혔을 때 소리
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.linearRampToValueAtTime(110, now + 0.25);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'victory') {
+                // 게임 클리어 축하 멜로디
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // 도 미 솔 도
+                notes.forEach((freq, idx) => {
+                    const noteOsc = audioCtx.createOscillator();
+                    const noteGain = audioCtx.createGain();
+                    noteOsc.connect(noteGain);
+                    noteGain.connect(audioCtx.destination);
+                    noteOsc.frequency.setValueAtTime(freq, now + (idx * 0.15));
+                    noteGain.gain.setValueAtTime(0.2, now + (idx * 0.15));
+                    noteGain.gain.exponentialRampToValueAtTime(0.01, now + (idx * 0.15) + 0.3);
+                    noteOsc.start(now + (idx * 0.15));
+                    noteOsc.stop(now + (idx * 0.15) + 0.3);
+                });
+            } else if (type === 'gameover') {
+                // 타임아웃 우울한 소리
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.linearRampToValueAtTime(80, now + 0.8);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.8);
+                osc.start(now);
+                osc.stop(now + 0.8);
+            }
+        }
+
+        // --- 게임 리사이즈 캔버스 매칭 ---
+        function resizeCanvas() {
+            lineCanvas.width = lineCanvas.parentElement.clientWidth;
+            lineCanvas.height = lineCanvas.parentElement.clientHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        setTimeout(resizeCanvas, 100);
+
+        // --- 게임 초기화 및 준비 ---
+        function initGame() {
+            score = 0;
+            timeLeft = GAME_DURATION;
+            selectedChain = [];
+            isDragging = false;
+            board = [];
+            resetIdleTimer();
+            clearHints();
+            
+            scoreEl.textContent = score;
+            timerEl.textContent = `${timeLeft}s`;
+            timeBar.style.width = '100%';
+
+            // 보드 초기 데이터 채우기 (80개 오렌지)
+            gameBoard.innerHTML = '';
+            for (let r = 0; r < ROWS; r++) {
+                board[r] = [];
+                for (let c = 0; c < COLS; c++) {
+                    const value = Math.floor(Math.random() * 5) + 1; // 1~5 정수 난수
+                    
+                    const orange = {
+                        row: r,
+                        col: c,
+                        value: value,
+                        active: true, // 터지지 않은 상태
+                        el: null
+                    };
+
+                    // DOM 요소 생성
+                    const cell = document.createElement('div');
+                    cell.className = 'relative flex items-center justify-center w-full h-full cursor-pointer transition-transform duration-200 select-none';
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+
+                    // 오렌지 테마 SVG 스타일 렌더링
+                    cell.innerHTML = `
+                        <div class="orange-body relative w-11/12 h-11/12 max-w-[55px] max-h-[55px] flex items-center justify-center rounded-full bg-gradient-to-br from-amber-400 via-orange-500 to-orange-600 shadow-lg border-2 border-orange-300 hover:scale-105 active:scale-95 transition-all">
+                            <!-- 잎사귀 -->
+                            <div class="absolute -top-1.5 left-1/2 -translate-x-1/2 w-4 h-2.5 bg-green-500 rounded-tl-full rounded-br-full rotate-12 border-b border-green-700"></div>
+                            <!-- 꼭지 -->
+                            <div class="absolute -top-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-amber-800 rounded-full"></div>
+                            <!-- 숫자 텍스트 -->
+                            <span class="text-white font-black text-2xl sm:text-3xl font-jua drop-shadow-[0_2px_2px_rgba(0,0,0,0.6)]">${value}</span>
+                        </div>
+                    `;
+
+                    gameBoard.appendChild(cell);
+                    orange.el = cell.firstElementChild; // 오렌지 원형 바디
+                    board[r][c] = orange;
+                }
+            }
+            
+            clearCanvas();
+            resizeCanvas();
+        }
+
+        // --- 마우스 / 터치 연결 핵심 알고리즘 ---
+        function getOrangeFromCoords(clientX, clientY) {
+            const rect = gameBoard.getBoundingClientRect();
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+
+            const cellWidth = rect.width / COLS;
+            const cellHeight = rect.height / ROWS;
+
+            const col = Math.floor(x / cellWidth);
+            const row = Math.floor(y / cellHeight);
+
+            if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
+                return board[row][col];
+            }
+            return null;
+        }
+
+        // 두 오렌지 사이에 살아있는 오렌지가 가로막고 있는지 완벽 정밀하게 검사 (무제한 원거리 감지)
+        function canConnectDirectly(orangeA, orangeB) {
+            if (!orangeA.active || !orangeB.active) return false;
+
+            const r1 = orangeA.row, c1 = orangeA.col;
+            const r2 = orangeB.row, c2 = orangeB.col;
+
+            // 동일 위치인 경우 통과
+            if (r1 === r2 && c1 === c2) return true;
+
+            const dr = r2 - r1;
+            const dc = c2 - c1;
+            const dist = Math.max(Math.abs(dr), Math.abs(dc));
+
+            // 직선 또는 정확한 대각선인지 확인 (그 외의 각도 연결은 방해 검사 범위 외)
+            const isHorizontal = r1 === r2;
+            const isVertical = c1 === c2;
+            const isDiagonal = Math.abs(dr) === Math.abs(dc);
+
+            if (!isHorizontal && !isVertical && !isDiagonal) {
+                // 부드러운 유저 연결 드래그를 위해 바로 인접한 8방향 이웃은 각도 무관 즉시 허용
+                if (Math.abs(dr) <= 1 && Math.abs(dc) <= 1) {
+                    return true;
+                }
+                return false;
+            }
+
+            // 한 칸씩 전진하며 경로 위에 살아있는 오렌지가 있는지 탐색
+            const rStep = dr === 0 ? 0 : dr / Math.abs(dr);
+            const cStep = dc === 0 ? 0 : dc / Math.abs(dc);
+
+            let currR = r1 + rStep;
+            let currC = c1 + cStep;
+
+            while (currR !== r2 || currC !== c2) {
+                if (board[currR][currC].active) {
+                    return false; // 활성화되어 가로막는 오렌지가 존재함
+                }
+                currR += rStep;
+                currC += cStep;
+            }
+
+            return true;
+        }
+
+        // 체인에 추가 시도
+        function tryAddToChain(orange) {
+            if (!orange || !orange.active) return;
+
+            // 드래그/클릭이 발생했으므로 무반응 타이머 리셋 및 현재 떠있는 힌트 지우기
+            resetIdleTimer();
+            clearHints();
+
+            // 이미 드래그 리스트에 포함되어 있는 경우
+            if (selectedChain.includes(orange)) {
+                const index = selectedChain.indexOf(orange);
+                // 이전 노드로 되감기 시 되감은 노드 이후의 선택들을 취소
+                if (index < selectedChain.length - 1) {
+                    for (let i = selectedChain.length - 1; i > index; i--) {
+                        deselectOrangeVisual(selectedChain[i]);
+                    }
+                    selectedChain.splice(index + 1);
+                    playSound('select');
+                    drawConnectionLines();
+                }
+                return;
+            }
+
+            // 첫 번째 오렌지 선택
+            if (selectedChain.length === 0) {
+                selectedChain.push(orange);
+                selectOrangeVisual(orange);
+                playSound('select');
+                drawConnectionLines();
+                return;
+            }
+
+            // 바로 직전 선택된 오렌지와의 경로상 충돌 검증 (거리 무제한)
+            const lastOrange = selectedChain[selectedChain.length - 1];
+            if (canConnectDirectly(lastOrange, orange)) {
+                const currentSum = selectedChain.reduce((sum, item) => sum + item.value, 0);
+                
+                // 새로 연결한 오렌지를 더했을 때 합이 10을 초과하면 연결 금지 및 피드백
+                if (currentSum + orange.value > 10) {
+                    playSound('fail');
+                    showTempWarning(orange.el);
+                    return;
+                }
+
+                selectedChain.push(orange);
+                selectOrangeVisual(orange);
+                playSound('select');
+                drawConnectionLines();
+            }
+        }
+
+        // --- 오렌지 시각적 스타일 관리 ---
+        function selectOrangeVisual(orange) {
+            orange.el.classList.add('scale-110', 'ring-4', 'ring-yellow-300', 'brightness-110', 'rotate-12');
+            orange.el.classList.remove('bg-gradient-to-br', 'from-amber-400', 'via-orange-500', 'to-orange-600');
+            // 드래그 시 고정 피드백 컬러 적용
+            orange.el.style.background = '#f59e0b'; 
+        }
+
+        function deselectOrangeVisual(orange) {
+            orange.el.classList.remove('scale-110', 'ring-4', 'ring-yellow-300', 'brightness-110', 'rotate-12');
+            orange.el.style.background = ''; // 원래 스타일(Tailwind 그라데이션)로 완전 원상복귀
+            // 인라인 배경색 지우기
+            orange.el.style.backgroundColor = '';
+        }
+
+        function showTempWarning(element) {
+            element.classList.add('animate-shake', 'ring-4', 'ring-red-500');
+            setTimeout(() => {
+                element.classList.remove('animate-shake', 'ring-4', 'ring-red-500');
+            }, 300);
+        }
+
+        // --- 실시간 레이저 연결 선 캔버스 드로잉 ---
+        function drawConnectionLines() {
+            clearCanvas();
+            if (selectedChain.length < 2) return;
+
+            ctx.lineWidth = 6;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            
+            // 안쪽 빛나는 화이트 라인
+            ctx.strokeStyle = '#fffbeb';
+            ctx.shadowColor = '#f97316';
+            ctx.shadowBlur = 15;
+
+            ctx.beginPath();
+            
+            selectedChain.forEach((orange, idx) => {
+                const rect = orange.el.getBoundingClientRect();
+                const canvasRect = lineCanvas.getBoundingClientRect();
+                
+                const x = (rect.left + rect.width / 2) - canvasRect.left;
+                const y = (rect.top + rect.height / 2) - canvasRect.top;
+
+                if (idx === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+
+            ctx.stroke();
+
+            // 바깥 테두리 선명한 오렌지 광원 라인
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#f97316';
+            ctx.shadowBlur = 0;
+            ctx.stroke();
+        }
+
+        function clearCanvas() {
+            ctx.clearRect(0, 0, lineCanvas.width, lineCanvas.height);
+        }
+
+        // --- 체인 마감 검증 및 점수 합산 ---
+        function checkAndProcessChain() {
+            if (selectedChain.length === 0) return;
+
+            const sum = selectedChain.reduce((total, orange) => total + orange.value, 0);
+
+            if (sum === 10) {
+                // 성공! 터트리고 스코어 획득
+                playSound('pop');
+                score += selectedChain.length * 10;
+                scoreEl.textContent = score;
+
+                selectedChain.forEach(orange => {
+                    orange.active = false;
+                    orange.el.classList.add('pop-out');
+                    
+                    // 오렌지가 완전히 사라진 구역은 빈 칸으로 전환
+                    setTimeout(() => {
+                        orange.el.parentElement.style.visibility = 'hidden';
+                    }, 300);
+                });
+
+                checkGameWin();
+            } else {
+                // 실패! 즉시 모든 효과 제거하고 원래 상큼한 주황 그라데이션으로 복원
+                if (selectedChain.length >= 2) {
+                    playSound('fail');
+                }
+                selectedChain.forEach(orange => {
+                    deselectOrangeVisual(orange);
+                });
+            }
+
+            selectedChain = [];
+            clearCanvas();
+            resetIdleTimer();
+        }
+
+        // --- 클리어 확인 ---
+        function checkGameWin() {
+            const hasRemaining = board.flat().some(orange => orange.active);
+            if (!hasRemaining) {
+                endGame(true);
+            }
+        }
+
+        // --- 무반응 감지 및 힌트 발동 시스템 ---
+        function resetIdleTimer() {
+            idleTime = 0;
+        }
+
+        function startIdleMonitoring() {
+            clearInterval(idleInterval);
+            idleInterval = setInterval(() => {
+                if (!isPlaying) return;
+                idleTime++;
+
+                // 20초 동안 액션이 없을 때 힌트 가이드 발동
+                if (idleTime >= 20) {
+                    findAndShowHints();
+                    idleTime = 0; // 한 번 표시 후 쿨타임 리셋
+                }
+            }, 1000);
+        }
+
+        function clearHints() {
+            currentHints.forEach(orange => {
+                if (orange && orange.el) {
+                    orange.el.classList.remove('hint-active');
+                }
+            });
+            currentHints = [];
+        }
+
+        // 보드 내에서 연결 가능하고 합이 10이 되는 최상의 오렌지 한 세트를 자동 스캔하여 흔들리게 함
+        function findAndShowHints() {
+            clearHints();
+            
+            // 살아있는 모든 오렌지 수집
+            const activeOranges = board.flat().filter(o => o.active);
+            if (activeOranges.length === 0) return;
+
+            // 1단계: 바로 다이렉트로 연결 가능하고 둘의 합이 10인 조합 찾기 (2개 세트)
+            for (let i = 0; i < activeOranges.length; i++) {
+                for (let j = i + 1; j < activeOranges.length; j++) {
+                    const oA = activeOranges[i];
+                    const oB = activeOranges[j];
+                    if (oA.value + oB.value === 10 && canConnectDirectly(oA, oB)) {
+                        triggerHintHighlight([oA, oB]);
+                        return;
+                    }
+                }
+            }
+
+            // 2단계: 3개 이상의 오렌지를 이어서 10을 만들 수 있는 조합 탐색 (DFS 백트래킹)
+            for (let i = 0; i < activeOranges.length; i++) {
+                const path = [activeOranges[i]];
+                const found = dfsFindTen(activeOranges[i], path, activeOranges[i].value);
+                if (found) {
+                    triggerHintHighlight(found);
+                    return;
+                }
+            }
+        }
+
+        // 깊이 우선 탐색(DFS)으로 합이 10인 연결 경로 탐색 헬퍼
+        function dfsFindTen(current, path, currentSum) {
+            if (currentSum === 10) return path;
+            if (currentSum > 10) return null;
+
+            const activeOranges = board.flat().filter(o => o.active && !path.includes(o));
+            for (let next of activeOranges) {
+                if (canConnectDirectly(current, next)) {
+                    path.push(next);
+                    const result = dfsFindTen(next, path, currentSum + next.value);
+                    if (result) return result;
+                    path.pop(); // 백트래킹
+                }
+            }
+            return null;
+        }
+
+        // 오렌지 흔들기 활성화
+        function triggerHintHighlight(orangeList) {
+            currentHints = orangeList;
+            orangeList.forEach(orange => {
+                orange.el.classList.add('hint-active');
+            });
+        }
+
+
+        // --- 마우스 및 터치 드래그 리스너 핸들링 ---
+        function handleStart(clientX, clientY) {
+            if (!isPlaying) return;
+            initAudio();
+            isDragging = true;
+            const targetOrange = getOrangeFromCoords(clientX, clientY);
+            if (targetOrange) {
+                tryAddToChain(targetOrange);
+            }
+        }
+
+        function handleMove(clientX, clientY) {
+            if (!isDragging || !isPlaying) return;
+            const targetOrange = getOrangeFromCoords(clientX, clientY);
+            if (targetOrange) {
+                tryAddToChain(targetOrange);
+            }
+        }
+
+        function handleEnd() {
+            if (!isDragging) return;
+            isDragging = false;
+            checkAndProcessChain();
+        }
+
+        // 데스크톱 마우스 이벤트 등록
+        gameBoard.addEventListener('mousedown', (e) => {
+            handleStart(e.clientX, e.clientY);
+        });
+        window.addEventListener('mousemove', (e) => {
+            handleMove(e.clientX, e.clientY);
+        });
+        window.addEventListener('mouseup', () => {
+            handleEnd();
+        });
+
+        // 모바일 터치 이벤트 등록
+        gameBoard.addEventListener('touchstart', (e) => {
+            if (e.touches.length > 0) {
+                handleStart(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        });
+        window.addEventListener('touchmove', (e) => {
+            if (e.touches.length > 0) {
+                handleMove(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        });
+        window.addEventListener('touchend', () => {
+            handleEnd();
+        });
+
+
+        // --- 주 타이머 루프 ---
+        function startTimer() {
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timerEl.textContent = `${timeLeft}s`;
+
+                const percentage = (timeLeft / GAME_DURATION) * 100;
+                timeBar.style.width = `${percentage}%`;
+
+                if (timeLeft <= 20) {
+                    timerEl.classList.add('text-red-600', 'animate-pulse');
+                    timeBar.classList.replace('from-orange-400', 'from-red-600');
+                } else {
+                    timerEl.classList.remove('text-red-600', 'animate-pulse');
+                }
+
+                if (timeLeft <= 0) {
+                    endGame(false);
+                }
+            }, 1000);
+        }
+
+        // --- 게임 오버 및 종료 제어 ---
+        function endGame(isWin) {
+            isPlaying = false;
+            clearInterval(timerInterval);
+            clearInterval(idleInterval);
+            clearHints();
+
+            if (isWin) {
+                playSound('victory');
+                showOverlay(
+                    '🏆 대성공! 올 클리어!',
+                    `정말 대단해요! 보드의 모든 오렌지를 주황빛 레이저로 비웠습니다.<br><strong class="text-orange-500 text-2xl mt-2 block">최종 점수: ${score}점</strong>`,
+                    '다시 한 번 도전!',
+                    '🎉'
+                );
+            } else {
+                playSound('gameover');
+                showOverlay(
+                    '⏰ 타임 아웃!',
+                    `시간이 종료되었습니다! 오렌지를 더 빠르게 터뜨려보세요.<br><strong class="text-orange-500 text-2xl mt-2 block">최종 점수: ${score}점</strong>`,
+                    '다시 도전하기',
+                    '⏳'
+                );
+            }
+        }
+
+        // --- 게임 시작 오버레이 조작 ---
+        function showOverlay(title, desc, btnText, icon = '🍊') {
+            overlayTitle.innerHTML = title;
+            overlayDesc.innerHTML = desc;
+            overlayBtn.textContent = btnText;
+            overlayIcon.textContent = icon;
+            
+            overlay.classList.remove('hidden');
+            setTimeout(() => {
+                overlay.classList.remove('opacity-0');
+                overlayCard.classList.remove('scale-95');
+                overlayCard.classList.add('scale-100');
+            }, 50);
+        }
+
+        function hideOverlay() {
+            overlayCard.classList.remove('scale-100');
+            overlayCard.classList.add('scale-95');
+            overlay.classList.add('opacity-0');
+            setTimeout(() => {
+                overlay.classList.add('hidden');
+            }, 300);
+        }
+
+        // --- 메뉴 버튼 리스너 바인딩 ---
+        overlayBtn.addEventListener('click', () => {
+            hideOverlay();
+            initGame();
+            isPlaying = true;
+            startTimer();
+            startIdleMonitoring();
+        });
+
+        btnRestart.addEventListener('click', () => {
+            initGame();
+            isPlaying = true;
+            startTimer();
+            startIdleMonitoring();
+        });
+
+        // 사운드 음소거/해제 핸들링
+        btnSound.addEventListener('click', () => {
+            isMuted = !isMuted;
+            if (isMuted) {
+                soundIcon.textContent = '🔇';
+                btnSound.classList.replace('bg-orange-100', 'bg-gray-200');
+                btnSound.classList.replace('text-orange-700', 'text-gray-500');
+                btnSound.innerHTML = '<span>🔇</span> 음향 끔';
+            } else {
+                soundIcon.textContent = '🔊';
+                btnSound.classList.replace('bg-gray-200', 'bg-orange-100');
+                btnSound.classList.replace('text-gray-500', 'text-orange-700');
+                btnSound.innerHTML = '<span>🔊</span> 음향 켬';
+            }
+        });
+
+        // 가볍게 흔들리는 이펙트 클래스 추가
+        const style = document.createElement('style');
+        style.innerHTML = `
+            @keyframes shake {
+                0%, 100% { transform: translateX(0); }
+                25% { transform: translateX(-4px) rotate(-3deg); }
+                75% { transform: translateX(4px) rotate(3deg); }
+            }
+            .animate-shake {
+                animation: shake 0.2s ease-in-out infinite;
+            }
+        `;
+        document.head.appendChild(style);
+
+        // 첫 시작 시 팝업 띄우기
+        window.onload = () => {
+            showOverlay(
+                '싱싱 오렌지 10!',
+                '80개의 오렌지 중 이웃한 오렌지들을 선으로 드래그 연결하여 <strong class="text-orange-500">합이 정확히 10</strong>이 되도록 만드세요!<br><br>중간에 다른 오렌지가 없다면 먼 거리도 시원하게 일직선으로 이어집니다. 20초간 행동이 없으면 연결 가능한 힌트들이 통통 흔들려요!',
+                '게임 스타트 🍊',
+                '🍊'
+            );
+            initGame();
+        };
+    </script>
+</body>
+</html>
